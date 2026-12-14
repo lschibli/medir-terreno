@@ -65,6 +65,8 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 
 <section class="card" id="p-ar">
 <button class="btn" id="arstart">Iniciar medición con la cámara</button>
+<label for="alt" style="margin-top:.8rem">Altura a la que sostenés el celular (m)</label>
+<input id="alt" type="number" inputmode="decimal" min="0.5" max="2.2" step="0.05" value="1.4">
 <p class="note" id="arstatus">Apuntá al piso, esperá a ver el círculo verde y tocá cada esquina del terreno, en orden.</p>
 </section>
 
@@ -106,7 +108,7 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 
 <div id="arui">
 <div class="hud" id="arhud">Buscando el piso…</div>
-<div class="bar"><button id="arundo">Deshacer</button><button id="arend">Terminar</button></div>
+<div class="bar"><button id="arfix" hidden>Fijar altura</button><button id="arundo">Deshacer</button><button id="arend">Terminar</button></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -136,6 +138,9 @@ function medir(p){
   return {a:Math.abs(s)/2,p:per};
 }
 function precio(){const v=parseFloat($("precio").value);return isFinite(v)&&v>=0?v:0}
+function alt(){const v=parseFloat($("alt").value);return v>=0.5&&v<=2.2?v:1.4}
+$("alt").value=load("mt_alt","1.4");
+$("alt").oninput=()=>store("mt_alt",$("alt").value);
 
 function render(){
   const r=resultado();
@@ -252,7 +257,7 @@ $("gpsmark").onclick=()=>{
 };
 
 /* ---------- AR (WebXR + three.js) ---------- */
-let renderer,scene,camera,reticle,line,session=null,hitSource=null,viewerSpace=null;
+let renderer,scene,camera,reticle,line,session=null,hitSource=null,viewerSpace=null,sinHit=false,floorY=null;
 function initThree(){
   if(renderer)return;
   renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -264,6 +269,17 @@ function initThree(){
   line=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffd43b}));
   line.frustumCulled=false;scene.add(line);
   renderer.setAnimationLoop((t,frame)=>{
+    if(frame&&sinHit){
+      const ref=renderer.xr.getReferenceSpace(),vp=frame.getViewerPose(ref);
+      if(vp){
+        const tr=vp.transform,q=new THREE.Quaternion(tr.orientation.x,tr.orientation.y,tr.orientation.z,tr.orientation.w);
+        const d=new THREE.Vector3(0,0,-1).applyQuaternion(q),py=tr.position.y;
+        if(floorY===null)floorY=py-alt();
+        const k=(floorY-py)/d.y;
+        if(d.y<-0.08&&k>0&&k<40){reticle.visible=true;reticle.matrix.makeTranslation(tr.position.x+d.x*k,floorY,tr.position.z+d.z*k)}
+        else reticle.visible=false;
+      }
+    }
     if(frame&&hitSource){
       const ref=renderer.xr.getReferenceSpace(),hr=frame.getHitTestResults(hitSource);
       if(hr.length){const pose=hr[0].getPose(ref);reticle.visible=true;reticle.matrix.fromArray(pose.transform.matrix)}
@@ -282,13 +298,15 @@ function onSelect(){
 }
 async function startAR(){
   let s=null,conOverlay=true,fallo="";
-  limpiar();initThree();
+  limpiar();initThree();sinHit=false;floorY=null;
   const intentos=[
     {requiredFeatures:["hit-test"],optionalFeatures:["dom-overlay"],domOverlay:{root:$("arui")}},
-    {requiredFeatures:["hit-test"]}
+    {requiredFeatures:["hit-test"]},
+    {optionalFeatures:["dom-overlay"],domOverlay:{root:$("arui")}},
+    {}
   ];
   for(let i=0;i<intentos.length&&!s;i++){
-    try{s=await navigator.xr.requestSession("immersive-ar",intentos[i]);conOverlay=i===0}
+    try{s=await navigator.xr.requestSession("immersive-ar",intentos[i]);conOverlay=(i===0||i===2);sinHit=i>=2}
     catch(e){fallo=(e&&e.name?e.name+": ":"")+(e&&e.message?e.message:"")}
   }
   if(!s){
@@ -301,14 +319,20 @@ async function startAR(){
     session=s;
     renderer.xr.setReferenceSpaceType("local");
     await renderer.xr.setSession(s);
-    viewerSpace=await s.requestReferenceSpace("viewer");
-    hitSource=await s.requestHitTestSource({space:viewerSpace});
+    if(!sinHit){
+      viewerSpace=await s.requestReferenceSpace("viewer");
+      hitSource=await s.requestHitTestSource({space:viewerSpace});
+    }
     s.addEventListener("select",onSelect);
     s.addEventListener("end",()=>{
       if(hitSource){hitSource.cancel();hitSource=null}
       session=null;$("arui").style.visibility="hidden";render();
     });
-    $("arui").style.visibility=conOverlay?"visible":"hidden";if(!conOverlay){$("arstatus").textContent="AR activa sin botones en pantalla: tocá para marcar cada esquina y usá el gesto Atrás para terminar."}render();
+    $("arfix").hidden=!sinHit;
+    $("arui").style.visibility=conOverlay?"visible":"hidden";
+    $("arstatus").className="note";
+    $("arstatus").textContent=(sinHit?"Modo por altura: sostené el celular a "+fmt(alt(),2)+" m del piso, apuntá el círculo verde a cada esquina y tocá la pantalla. ":"")+(!conOverlay?"Sin botones en pantalla: usá el gesto Atrás para terminar.":"");
+    render();
   }catch(e){
     session=null;try{s.end()}catch(x){}
     $("arstatus").textContent="No se pudo iniciar la cámara AR ("+(e&&e.message?e.message:"error")+"). Probá en Chrome, o usá la pestaña GPS.";
@@ -316,9 +340,10 @@ async function startAR(){
   }
 }
 ["arui"].forEach(()=>{
-  ["arundo","arend","arhud"].forEach(id=>$(id).addEventListener("beforexrselect",e=>e.preventDefault()));
+  ["arundo","arend","arhud","arfix"].forEach(id=>$(id).addEventListener("beforexrselect",e=>e.preventDefault()));
 });
 $("arend").onclick=()=>{if(session)session.end()};
+$("arfix").onclick=()=>{floorY=null};
 $("arstart").onclick=startAR;
 
 /* soporte AR */
