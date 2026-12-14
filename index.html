@@ -297,25 +297,25 @@ function onSelect(){
   actualizarLinea();render();
 }
 async function startAR(){
-  let s=null,conOverlay=true,fallo="";
-  limpiar();initThree();sinHit=false;floorY=null;
+  let s=null,conOverlay=true,fallo="";const fallos=[];
+  limpiar();sinHit=true;floorY=null;
   const intentos=[
-    {requiredFeatures:["hit-test"],optionalFeatures:["dom-overlay"],domOverlay:{root:$("arui")}},
-    {requiredFeatures:["hit-test"]},
     {optionalFeatures:["dom-overlay"],domOverlay:{root:$("arui")}},
     {}
   ];
   for(let i=0;i<intentos.length&&!s;i++){
-    try{s=await navigator.xr.requestSession("immersive-ar",intentos[i]);conOverlay=(i===0||i===2);sinHit=i>=2}
-    catch(e){fallo=(e&&e.name?e.name+": ":"")+(e&&e.message?e.message:"")}
+    try{s=await navigator.xr.requestSession("immersive-ar",intentos[i]);conOverlay=i===0}
+    catch(e){fallos.push("intento "+(i+1)+": "+(e&&e.name?e.name:"Error")+" "+(e&&e.message?e.message:""))}
   }
   if(!s){
+    fallo=fallos.join(" | ");
     const emb=window.self!==window.top;
     $("arstatus").textContent="No se pudo iniciar la cámara AR ("+fallo+"). "+(emb?"Esta página está embebida: abrila directo en Chrome. ":"")+"Actualizá “Servicios de Google Play para RA” en Play Store y reintentá, o usá la pestaña GPS.";
     $("arstatus").className="note warn";
     return;
   }
   try{
+    initThree();
     session=s;
     renderer.xr.setReferenceSpaceType("local");
     await renderer.xr.setSession(s);
