@@ -50,6 +50,16 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 #arui .bar{display:flex;gap:.6rem;margin:.6rem;border-radius:14px}
 #arui .bar button{flex:1;border:0;border-radius:10px;padding:.9rem .4rem;font-weight:700;background:#fff;color:#111}
 #arui .bar #arend{background:#e8590c;color:#fff}
+#cam{display:none;position:fixed;inset:0;z-index:50;background:#000;color:#fff;flex-direction:column;justify-content:space-between;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+#cam .cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border:2px solid #4cd964;border-radius:50%;pointer-events:none}
+#cam .cross::after{content:"";position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;background:#e8590c;border-radius:50%}
+#cam .hud,#cam .bar{background:rgba(0,0,0,.62);padding:.8rem 1rem;margin:.6rem;border-radius:12px;position:relative}
+#cam .hud{text-align:center;font-weight:700}
+#cam .bar{display:flex;gap:.6rem}
+#cam .bar button{flex:1;border:0;border-radius:10px;padding:.9rem .4rem;font-weight:700;background:#fff;color:#111}
+#cam .bar .main{background:#4cd964}
+#plan{position:absolute;right:.6rem;top:5.6rem;width:110px;height:110px;background:rgba(0,0,0,.55);border-radius:10px}
 </style>
 </head>
 <body>
@@ -64,7 +74,8 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 </div>
 
 <section class="card" id="p-ar">
-<button class="btn" id="arstart">Iniciar medición con la cámara</button>
+<button class="btn" id="arstart">Iniciar medición con la cámara (AR)</button>
+<div class="row"><button class="btn alt" id="tiltstart">Medir con la cámara (por inclinación)</button></div>
 <label for="alt" style="margin-top:.8rem">Altura a la que sostenés el celular (m)</label>
 <input id="alt" type="number" inputmode="decimal" min="0.5" max="2.2" step="0.05" value="1.4">
 <p class="note" id="arstatus">Apuntá al piso, esperá a ver el círculo verde y tocá cada esquina del terreno, en orden.</p>
@@ -105,6 +116,14 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 <p class="note">Todo se guarda solo en este teléfono. Nada se envía a ningún servidor.</p>
 </section>
 </main>
+
+<div id="cam">
+<video id="camv" playsinline muted autoplay></video>
+<div class="cross"></div>
+<canvas id="plan" width="120" height="120" aria-label="Vista desde arriba de los puntos marcados"></canvas>
+<div class="hud" id="camhud">Abriendo cámara…</div>
+<div class="bar"><button id="cammark" class="main">Marcar esquina</button><button id="camundo">Deshacer</button><button id="camend">Listo</button></div>
+</div>
 
 <div id="arui">
 <div class="hud" id="arhud">Buscando el piso…</div>
@@ -310,7 +329,7 @@ async function startAR(){
   if(!s){
     fallo=fallos.join(" | ");
     const emb=window.self!==window.top;
-    $("arstatus").textContent="No se pudo iniciar la cámara AR ("+fallo+"). "+(emb?"Esta página está embebida: abrila directo en Chrome. ":"")+"Actualizá “Servicios de Google Play para RA” en Play Store y reintentá, o usá la pestaña GPS.";
+    $("arstatus").textContent="No se pudo iniciar la cámara AR ("+fallo+"). "+(emb?"Esta página está embebida: abrila directo en Chrome. ":"")+"Este teléfono no permite AR en el navegador. Probá el botón “Medir con la cámara (por inclinación)”, que no la necesita.";
     $("arstatus").className="note warn";
     return;
   }
@@ -345,6 +364,65 @@ async function startAR(){
 $("arend").onclick=()=>{if(session)session.end()};
 $("arfix").onclick=()=>{floorY=null};
 $("arstart").onclick=startAR;
+
+/* ---------- Cámara por inclinación (sin AR) ---------- */
+let camStream=null,dirS=null,ultimo=null,gotOri=false;
+function dirDe(a,b,g){
+  const r=Math.PI/180,x=b*r,y=g*r,z=a*r;
+  const cX=Math.cos(x),cY=Math.cos(y),cZ=Math.cos(z),sX=Math.sin(x),sY=Math.sin(y),sZ=Math.sin(z);
+  const m13=cY*sZ*sX+cZ*sY,m23=sZ*sY-cZ*cY*sX,m33=cX*cY;
+  return [-m13,-m23,-m33];
+}
+function hudCam(){
+  const r=medir(pts);
+  let t=ultimo?"Distancia a ese punto: "+fmt(ultimo[2])+" m":"Bajá la cámara hasta que la cruz apunte al piso";
+  t+="  ·  esquinas: "+pts.length+(r?"  ·  "+fmt(r.a)+" m²":"");
+  $("camhud").textContent=t;
+}
+function dibujarPlano(){
+  const g=$("plan").getContext("2d");g.clearRect(0,0,120,120);
+  const q=ultimo?[[ultimo[0],-ultimo[1]]]:[],todos=pts.concat(q);
+  let m=3;todos.forEach(p=>{m=Math.max(m,Math.abs(p[0]),Math.abs(p[1]))});
+  const k=50/m,P=p=>[60+p[0]*k,60+p[1]*k];
+  g.strokeStyle="#ffd43b";g.lineWidth=2;g.beginPath();
+  pts.forEach((p,i)=>{const a=P(p);i?g.lineTo(a[0],a[1]):g.moveTo(a[0],a[1])});
+  if(pts.length>2)g.closePath();g.stroke();
+  g.fillStyle="#e8590c";pts.forEach(p=>{const a=P(p);g.beginPath();g.arc(a[0],a[1],3,0,7);g.fill()});
+  if(q.length){const a=P(q[0]);g.strokeStyle="#4cd964";g.beginPath();g.arc(a[0],a[1],5,0,7);g.stroke()}
+  g.fillStyle="#fff";g.beginPath();g.arc(60,60,4,0,7);g.fill();
+}
+function onOri(ev){
+  if(ev.beta===null||ev.beta===undefined)return;
+  gotOri=true;
+  const d=dirDe(ev.alpha||0,ev.beta,ev.gamma||0);
+  dirS=dirS?dirS.map((v,i)=>v*0.8+d[i]*0.2):d;
+  const n=Math.hypot(dirS[0],dirS[1],dirS[2])||1,e=dirS[0]/n,no=dirS[1]/n,up=dirS[2]/n,hor=Math.hypot(e,no);
+  if(up<-0.05&&hor>0.001){const dist=alt()*hor/(-up);ultimo=dist<40?[dist*e/hor,dist*no/hor,dist]:null}
+  else ultimo=null;
+  hudCam();dibujarPlano();
+}
+async function startCam(){
+  try{
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+    $("camv").srcObject=camStream;
+    limpiar();dirS=null;ultimo=null;gotOri=false;
+    window.addEventListener("deviceorientation",onOri);
+    $("cam").style.display="flex";hudCam();dibujarPlano();render();
+    setTimeout(()=>{if(!gotOri)$("camhud").textContent="No llegan datos del sensor de movimiento. Revisá los permisos de sensores del sitio en Chrome."},2500);
+  }catch(e){
+    $("arstatus").textContent="No se pudo abrir la cámara ("+(e&&e.name?e.name:"error")+"). Revisá el permiso de cámara del sitio en Chrome.";
+    $("arstatus").className="note warn";
+  }
+}
+function stopCam(){
+  window.removeEventListener("deviceorientation",onOri);
+  if(camStream)camStream.getTracks().forEach(t=>t.stop());
+  camStream=null;$("camv").srcObject=null;$("cam").style.display="none";render();
+}
+$("tiltstart").onclick=startCam;
+$("camend").onclick=stopCam;
+$("camundo").onclick=()=>{quitarUltimo();hudCam();dibujarPlano()};
+$("cammark").onclick=()=>{if(!ultimo)return;pts.push([ultimo[0],-ultimo[1]]);render();hudCam();dibujarPlano()};
 
 /* soporte AR */
 (function(){
