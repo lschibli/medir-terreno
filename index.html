@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Medir terreno</title>
+<meta name="claude:search" content="Herramienta para medir los metros cuadrados de un terreno desde el celular, para presupuestar el corte de césped. Se mide con la cámara en realidad aumentada o caminando el borde con GPS, calcula superficie, perímetro y precio, y guarda las mediciones en el teléfono. Parecida a una app de agrimensor o de medición AR.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:light dark;--bg:#eef0e6;--card:#fbfbf6;--tx:#1b2a1d;--mut:#586657;--ac:#1f6b2a;--acx:#fff;--hl:#e8590c;--bd:#cdd4c3;--bad:#b3261e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101611;--card:#19221b;--tx:#e6eee3;--mut:#9aae9a;--ac:#74c77c;--acx:#0b150c;--hl:#ff9a52;--bd:#2b382d;--bad:#f2b8b5}}
+:root[data-theme="dark"]{--bg:#101611;--card:#19221b;--tx:#e6eee3;--mut:#9aae9a;--ac:#74c77c;--acx:#0b150c;--hl:#ff9a52;--bd:#2b382d;--bad:#f2b8b5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:30rem;margin:0 auto;padding:1rem 1rem 3rem}
+h1{font-size:1.5rem;margin:.5rem 0 .1rem;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 1rem}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:1rem;margin-bottom:.9rem}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);border:2px solid var(--ac);border-radius:12px;overflow:hidden;margin-bottom:.9rem}
+.tabs button{border:0;background:transparent;color:var(--ac);font:inherit;font-weight:700;padding:.7rem}
+.tabs button[aria-selected="true"]{background:var(--ac);color:var(--acx)}
+button{font:inherit;cursor:pointer}
+.btn{border:0;border-radius:10px;background:var(--ac);color:var(--acx);font-weight:700;padding:.8rem 1rem;width:100%}
+.btn.alt{background:transparent;color:var(--tx);border:1.5px solid var(--bd)}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:.6rem;margin-top:.6rem}
+.row>*{flex:1}
+.note{color:var(--mut);font-size:.9rem;margin:.6rem 0 0}
+.warn{color:var(--bad)}
+.big{font-size:3rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.big small{font-size:1.1rem;font-weight:600;color:var(--mut);margin-left:.25rem}
+.stats{display:flex;gap:1.4rem;margin-top:.6rem;color:var(--mut)}
+.stats b{color:var(--tx);font-variant-numeric:tabular-nums}
+label{display:block;font-weight:600;margin:.8rem 0 .25rem}
+input,select{font:inherit;width:100%;padding:.7rem;border-radius:10px;border:1.5px solid var(--bd);background:var(--bg);color:var(--tx)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--hl);outline-offset:2px}
+.total{font-size:1.4rem;font-weight:800;color:var(--hl);margin-top:.5rem;font-variant-numeric:tabular-nums}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:.6rem;padding:.7rem 0;border-top:1px solid var(--bd)}
+li:first-child{border-top:0}
+li .i{flex:1;min-width:0}
+li .i b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li .i span{color:var(--mut);font-size:.85rem}
+li button{border:1.5px solid var(--bd);background:transparent;color:var(--tx);border-radius:8px;padding:.4rem .6rem}
+.empty{color:var(--mut);margin:0}
+#arui{display:flex;visibility:hidden;position:fixed;inset:0;flex-direction:column;justify-content:space-between;pointer-events:none;color:#fff;
+padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+#arui .hud,#arui .bar{pointer-events:auto;background:rgba(0,0,0,.62);padding:.8rem 1rem}
+#arui .hud{margin:.6rem;border-radius:12px;text-align:center;font-weight:700}
+#arui .bar{display:flex;gap:.6rem;margin:.6rem;border-radius:14px}
+#arui .bar button{flex:1;border:0;border-radius:10px;padding:.9rem .4rem;font-weight:700;background:#fff;color:#111}
+#arui .bar #arend{background:#e8590c;color:#fff}
+</style>
+</head>
+<body>
+<main>
+<h1>Medir terreno</h1>
+<p class="sub">Calculá los m² para presupuestar el corte de césped.</p>
+
+<div class="tabs" role="tablist">
+<button role="tab" id="tab-ar" aria-selected="true">Cámara (AR)</button>
+<button role="tab" id="tab-gps" aria-selected="false">GPS</button>
+<button role="tab" id="tab-man" aria-selected="false">Manual</button>
+</div>
+
+<section class="card" id="p-ar">
+<button class="btn" id="arstart">Iniciar medición con la cámara</button>
+<p class="note" id="arstatus">Apuntá al piso, esperá a ver el círculo verde y tocá cada esquina del terreno, en orden.</p>
+</section>
+
+<section class="card" id="p-gps" hidden>
+<button class="btn" id="gpson">Activar GPS</button>
+<div class="row"><button class="btn alt" id="gpsmark" disabled>Marcar esquina aquí</button></div>
+<p class="note" id="gpsstatus">Caminá el borde y marcá cada esquina parado en ella. Precisión típica de 3 a 5 m: sirve para terrenos grandes.</p>
+</section>
+
+<section class="card" id="p-man" hidden>
+<label for="mforma" style="margin-top:0">Forma</label>
+<select id="mforma"><option value="r">Rectángulo (ancho × largo)</option><option value="t">Triángulo (base × altura)</option><option value="c">Círculo (diámetro)</option></select>
+<div class="row"><input id="ma" type="number" inputmode="decimal" min="0" step="any" placeholder="Medida 1 (m)" aria-label="Medida 1 en metros"><input id="mb" type="number" inputmode="decimal" min="0" step="any" placeholder="Medida 2 (m)" aria-label="Medida 2 en metros"></div>
+<label style="font-weight:400"><input type="checkbox" id="mrest" style="width:auto"> Restar (casa, pileta, cantero)</label>
+<div class="row"><button class="btn" id="madd">Agregar parte</button></div>
+<ul id="mlista"></ul>
+<p class="note">Dividí el terreno en rectángulos y triángulos, medí cada uno con cinta o pasos, y restá lo que no se corta.</p>
+</section>
+
+<section class="card" aria-live="polite">
+<div class="big"><span id="m2">0</span><small>m²</small></div>
+<div class="stats"><span>Perímetro <b id="per">0</b> m</span><span>Esquinas <b id="n">0</b></span></div>
+<div class="row"><button class="btn alt" id="undo">Deshacer punto</button><button class="btn alt" id="reset">Empezar de nuevo</button></div>
+<label for="precio">Precio por m² ($)</label>
+<input id="precio" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej: 50">
+<div class="total" id="total"></div>
+<label for="nombre">Nombre del terreno</label>
+<input id="nombre" type="text" maxlength="60" placeholder="Ej: Fondo casa Pérez">
+<div class="row"><button class="btn" id="guardar" disabled>Guardar medición</button></div>
+</section>
+
+<section class="card">
+<b>Mediciones guardadas</b>
+<ul id="lista"></ul>
+<p class="empty" id="vacio">Todavía no guardaste ninguna.</p>
+<p class="note">Todo se guarda solo en este teléfono. Nada se envía a ningún servidor.</p>
+</section>
+</main>
+
+<div id="arui">
+<div class="hud" id="arhud">Buscando el piso…</div>
+<div class="bar"><button id="arundo">Deshacer</button><button id="arend">Terminar</button></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const fmt=(n,d)=>n.toLocaleString("es-AR",{maximumFractionDigits:d===undefined?1:d});
+function load(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+
+let mode="ar", pts=[], markers=[], piezas=[], saved=load("mt_items",[]);
+function areaPieza(p){return p.f==="r"?p.a*p.b:p.f==="t"?p.a*p.b/2:Math.PI*Math.pow(p.a/2,2)}
+function resultado(){
+  if(mode==="manual"){
+    if(!piezas.length)return null;
+    return {a:Math.max(0,piezas.reduce((s,p)=>s+(p.rest?-1:1)*areaPieza(p),0)),p:0};
+  }
+  return medir(pts);
+}
+if(!Array.isArray(saved))saved=[];
+
+function medir(p){
+  if(p.length<3)return null;
+  let s=0,per=0;
+  for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a[0]*b[1]-b[0]*a[1];per+=Math.hypot(b[0]-a[0],b[1]-a[1]);}
+  return {a:Math.abs(s)/2,p:per};
+}
+function precio(){const v=parseFloat($("precio").value);return isFinite(v)&&v>=0?v:0}
+
+function render(){
+  const r=resultado();
+  $("n").textContent=mode==="manual"?piezas.length:pts.length;
+  $("m2").textContent=r?fmt(r.a):"0";
+  $("per").textContent=r&&mode!=="manual"?fmt(r.p):"—";
+  $("total").textContent=(r&&precio()>0)?"Presupuesto: $ "+fmt(r.a*precio(),0):"";
+  $("guardar").disabled=!r;
+  $("arhud").textContent=pts.length<3?"Puntos: "+pts.length+" (mínimo 3)":fmt(r.a)+" m²  ·  "+pts.length+" esquinas";
+  lista();
+}
+function lista(){
+  const ul=$("lista");ul.textContent="";
+  $("vacio").hidden=saved.length>0;
+  saved.forEach(it=>{
+    const li=document.createElement("li"),i=document.createElement("div"),b=document.createElement("b"),s=document.createElement("span");
+    i.className="i";b.textContent=it.nombre;
+    s.textContent=fmt(it.area)+" m²"+(it.per>0?" · perím. "+fmt(it.per)+" m":"")+" · "+it.fecha+(it.total?" · $ "+fmt(it.total,0):"");
+    i.append(b,s);
+    const sh=document.createElement("button");sh.textContent="Compartir";
+    sh.onclick=()=>compartir(it);
+    const del=document.createElement("button");del.textContent="Borrar";del.setAttribute("aria-label","Borrar "+it.nombre);
+    del.onclick=()=>{saved=saved.filter(x=>x.id!==it.id);store("mt_items",saved);lista()};
+    li.append(i,sh,del);ul.append(li);
+  });
+}
+function compartir(it){
+  const t=it.nombre+": "+fmt(it.area)+" m²"+(it.per>0?", perímetro "+fmt(it.per)+" m":"")+(it.total?", presupuesto $ "+fmt(it.total,0):"")+" ("+it.fecha+")";
+  if(navigator.share){navigator.share({text:t}).catch(()=>{});}
+  else if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{$("arstatus").textContent="Copiado al portapapeles."}).catch(()=>{});}
+}
+
+/* ---------- pestañas ---------- */
+function setMode(m){
+  if(session)return;
+  mode=m;stopGPS();limpiar();
+  $("tab-ar").setAttribute("aria-selected",m==="ar");
+  $("tab-gps").setAttribute("aria-selected",m==="gps");
+  $("p-ar").hidden=m!=="ar";$("p-gps").hidden=m!=="gps";$("p-man").hidden=m!=="manual";$("tab-man").setAttribute("aria-selected",m==="manual");
+  render();
+}
+$("tab-ar").onclick=()=>setMode("ar");
+$("tab-gps").onclick=()=>setMode("gps");
+$("tab-man").onclick=()=>setMode("manual");
+
+function quitarUltimo(){
+  if(mode==="manual"){piezas.pop();manual();render();return}
+  if(!pts.length)return;
+  pts.pop();
+  const m=markers.pop();if(m&&scene){scene.remove(m)}
+  actualizarLinea();render();
+}
+function limpiar(){
+  pts=[];piezas=[];manual();
+  if(scene)markers.forEach(m=>scene.remove(m));
+  markers=[];org=null;actualizarLinea();
+}
+$("undo").onclick=quitarUltimo;
+$("arundo").onclick=quitarUltimo;
+$("reset").onclick=()=>{limpiar();render()};
+$("precio").value=load("mt_precio","")||"";
+$("precio").oninput=()=>{store("mt_precio",$("precio").value);render()};
+$("guardar").onclick=()=>{
+  const r=resultado();if(!r)return;
+  const nombre=($("nombre").value.trim()||("Terreno "+(saved.length+1))).slice(0,60);
+  saved.unshift({id:Date.now(),nombre:nombre,area:r.a,per:r.p,total:precio()>0?r.a*precio():0,fecha:new Date().toLocaleDateString("es-AR")});
+  saved=saved.slice(0,200);store("mt_items",saved);$("nombre").value="";lista();
+};
+
+/* ---------- Manual ---------- */
+function manual(){
+  const ul=$("mlista");ul.textContent="";
+  piezas.forEach((p,i)=>{
+    const li=document.createElement("li"),d=document.createElement("div"),b=document.createElement("b"),s=document.createElement("span");
+    d.className="i";
+    b.textContent=(p.rest?"− ":"+ ")+fmt(areaPieza(p))+" m²";
+    s.textContent=(p.f==="r"?"Rectángulo "+fmt(p.a,2)+" × "+fmt(p.b,2):p.f==="t"?"Triángulo base "+fmt(p.a,2)+", altura "+fmt(p.b,2):"Círculo Ø "+fmt(p.a,2))+" m";
+    d.append(b,s);
+    const x=document.createElement("button");x.textContent="Quitar";x.onclick=()=>{piezas.splice(i,1);manual();render()};
+    li.append(d,x);ul.append(li);
+  });
+}
+$("mforma").onchange=()=>{$("mb").hidden=$("mforma").value==="c"};
+$("madd").onclick=()=>{
+  const f=$("mforma").value,a=parseFloat($("ma").value),b=f==="c"?1:parseFloat($("mb").value);
+  if(!(a>0)||!(b>0)||a>100000||b>100000)return;
+  piezas.push({f:f,a:a,b:b,rest:$("mrest").checked});
+  $("ma").value="";$("mb").value="";$("mrest").checked=false;manual();render();
+};
+
+/* ---------- GPS ---------- */
+let watchId=null,lastPos=null,org=null;
+function stopGPS(){if(watchId!==null&&navigator.geolocation)navigator.geolocation.clearWatch(watchId);watchId=null;lastPos=null;$("gpsmark").disabled=true;$("gpson").textContent="Activar GPS"}
+$("gpson").onclick=()=>{
+  if(watchId!==null){stopGPS();return}
+  if(!navigator.geolocation){$("gpsstatus").textContent="Este navegador no tiene GPS disponible.";return}
+  $("gpsstatus").textContent="Buscando señal…";$("gpsstatus").className="note";
+  watchId=navigator.geolocation.watchPosition(p=>{
+    lastPos=p.coords;$("gpsmark").disabled=false;$("gpson").textContent="Apagar GPS";
+    const bad=p.coords.accuracy>10;
+    $("gpsstatus").textContent="Precisión ±"+Math.round(p.coords.accuracy)+" m"+(bad?". Esperá unos segundos a que mejore antes de marcar.":". Podés marcar.");
+    $("gpsstatus").className="note"+(bad?" warn":"");
+  },e=>{
+    $("gpsstatus").textContent=e.code===1?"Permiso de ubicación denegado. Habilitalo en los ajustes del sitio.":"No se pudo obtener la ubicación.";
+    $("gpsstatus").className="note warn";stopGPS();
+  },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+};
+$("gpsmark").onclick=()=>{
+  if(!lastPos)return;
+  const la=lastPos.latitude,lo=lastPos.longitude;
+  if(!org)org={la:la,lo:lo};
+  pts.push([(lo-org.lo)*Math.cos(org.la*Math.PI/180)*111320,-(la-org.la)*110540]);
+  render();
+};
+
+/* ---------- AR (WebXR + three.js) ---------- */
+let renderer,scene,camera,reticle,line,session=null,hitSource=null,viewerSpace=null;
+function initThree(){
+  if(renderer)return;
+  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.xr.enabled=true;
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera();
+  reticle=new THREE.Mesh(new THREE.RingGeometry(0.07,0.1,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x4cd964}));
+  reticle.matrixAutoUpdate=false;reticle.visible=false;scene.add(reticle);
+  line=new THREE.LineLoop(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffd43b}));
+  line.frustumCulled=false;scene.add(line);
+  renderer.setAnimationLoop((t,frame)=>{
+    if(frame&&hitSource){
+      const ref=renderer.xr.getReferenceSpace(),hr=frame.getHitTestResults(hitSource);
+      if(hr.length){const pose=hr[0].getPose(ref);reticle.visible=true;reticle.matrix.fromArray(pose.transform.matrix)}
+      else reticle.visible=false;
+    }
+    renderer.render(scene,camera);
+  });
+}
+function actualizarLinea(){if(line)line.geometry.setFromPoints(markers.map(m=>m.position))}
+function onSelect(){
+  if(!reticle.visible)return;
+  const p=new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+  const m=new THREE.Mesh(new THREE.SphereGeometry(0.035,16,16),new THREE.MeshBasicMaterial({color:0xe8590c}));
+  m.position.copy(p);scene.add(m);markers.push(m);pts.push([p.x,p.z]);
+  actualizarLinea();render();
+}
+async function startAR(){
+  let s=null,conOverlay=true,fallo="";
+  limpiar();initThree();
+  const intentos=[
+    {requiredFeatures:["hit-test"],optionalFeatures:["dom-overlay"],domOverlay:{root:$("arui")}},
+    {requiredFeatures:["hit-test"]}
+  ];
+  for(let i=0;i<intentos.length&&!s;i++){
+    try{s=await navigator.xr.requestSession("immersive-ar",intentos[i]);conOverlay=i===0}
+    catch(e){fallo=(e&&e.name?e.name+": ":"")+(e&&e.message?e.message:"")}
+  }
+  if(!s){
+    const emb=window.self!==window.top;
+    $("arstatus").textContent="No se pudo iniciar la cámara AR ("+fallo+"). "+(emb?"Esta página está embebida: abrila directo en Chrome. ":"")+"Actualizá “Servicios de Google Play para RA” en Play Store y reintentá, o usá la pestaña GPS.";
+    $("arstatus").className="note warn";
+    return;
+  }
+  try{
+    session=s;
+    renderer.xr.setReferenceSpaceType("local");
+    await renderer.xr.setSession(s);
+    viewerSpace=await s.requestReferenceSpace("viewer");
+    hitSource=await s.requestHitTestSource({space:viewerSpace});
+    s.addEventListener("select",onSelect);
+    s.addEventListener("end",()=>{
+      if(hitSource){hitSource.cancel();hitSource=null}
+      session=null;$("arui").style.visibility="hidden";render();
+    });
+    $("arui").style.visibility=conOverlay?"visible":"hidden";if(!conOverlay){$("arstatus").textContent="AR activa sin botones en pantalla: tocá para marcar cada esquina y usá el gesto Atrás para terminar."}render();
+  }catch(e){
+    session=null;try{s.end()}catch(x){}
+    $("arstatus").textContent="No se pudo iniciar la cámara AR ("+(e&&e.message?e.message:"error")+"). Probá en Chrome, o usá la pestaña GPS.";
+    $("arstatus").className="note warn";
+  }
+}
+["arui"].forEach(()=>{
+  ["arundo","arend","arhud"].forEach(id=>$(id).addEventListener("beforexrselect",e=>e.preventDefault()));
+});
+$("arend").onclick=()=>{if(session)session.end()};
+$("arstart").onclick=startAR;
+
+/* soporte AR */
+(function(){
+  const off=msg=>{$("arstart").disabled=true;$("arstatus").textContent=msg;$("arstatus").className="note warn"};
+  if(!navigator.xr){off("Este navegador no permite AR. Abrí el enlace en Chrome para Android, o usá la pestaña GPS.");return}
+  navigator.xr.isSessionSupported("immersive-ar").then(ok=>{if(!ok)off("Este teléfono o navegador no soporta AR. Necesitás Chrome y “Servicios de Google Play para RA”. Podés usar la pestaña GPS.")}).catch(()=>{});
+})();
+
+render();
+})();
+</script>
+</body>
+</html>
