@@ -101,12 +101,19 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 <div class="big"><span id="m2">0</span><small>m²</small></div>
 <div class="stats"><span>Perímetro <b id="per">0</b> m</span><span>Esquinas <b id="n">0</b></span></div>
 <div class="row"><button class="btn alt" id="undo">Deshacer punto</button><button class="btn alt" id="reset">Empezar de nuevo</button></div>
+<label for="cliente">Cliente</label>
+<input id="cliente" type="text" maxlength="60" list="clientes" autocomplete="off" placeholder="Ej: Familia Pérez">
+<datalist id="clientes"></datalist>
 <label for="precio">Precio por m² ($)</label>
 <input id="precio" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej: 50">
 <div class="total" id="total"></div>
 <label for="nombre">Nombre del terreno</label>
 <input id="nombre" type="text" maxlength="60" placeholder="Ej: Fondo casa Pérez">
+<label for="empresa">Tu nombre o empresa (aparece en el PDF)</label>
+<input id="empresa" type="text" maxlength="60" placeholder="Ej: Cortes Juan">
 <div class="row"><button class="btn" id="guardar" disabled>Guardar medición</button></div>
+<div class="row"><button class="btn alt" id="pdfbtn" disabled>Presupuesto en PDF</button></div>
+<p class="note" id="msg" role="status"></p>
 </section>
 
 <section class="card">
@@ -131,6 +138,7 @@ padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 (function(){
 "use strict";
@@ -167,7 +175,7 @@ function render(){
   $("m2").textContent=r?fmt(r.a):"0";
   $("per").textContent=r&&mode!=="manual"?fmt(r.p):"—";
   $("total").textContent=(r&&precio()>0)?"Presupuesto: $ "+fmt(r.a*precio(),0):"";
-  $("guardar").disabled=!r;
+  $("guardar").disabled=!r;$("pdfbtn").disabled=!r;
   $("arhud").textContent=pts.length<3?"Puntos: "+pts.length+" (mínimo 3)":fmt(r.a)+" m²  ·  "+pts.length+" esquinas";
   lista();
 }
@@ -176,14 +184,15 @@ function lista(){
   $("vacio").hidden=saved.length>0;
   saved.forEach(it=>{
     const li=document.createElement("li"),i=document.createElement("div"),b=document.createElement("b"),s=document.createElement("span");
-    i.className="i";b.textContent=it.nombre;
+    i.className="i";b.textContent=it.cliente?it.cliente+" · "+it.nombre:it.nombre;
     s.textContent=fmt(it.area)+" m²"+(it.per>0?" · perím. "+fmt(it.per)+" m":"")+" · "+it.fecha+(it.total?" · $ "+fmt(it.total,0):"");
     i.append(b,s);
+    const pf=document.createElement("button");pf.textContent="PDF";pf.onclick=()=>pdf(it);
     const sh=document.createElement("button");sh.textContent="Compartir";
     sh.onclick=()=>compartir(it);
     const del=document.createElement("button");del.textContent="Borrar";del.setAttribute("aria-label","Borrar "+it.nombre);
     del.onclick=()=>{saved=saved.filter(x=>x.id!==it.id);store("mt_items",saved);lista()};
-    li.append(i,sh,del);ul.append(li);
+    li.append(i,pf,sh,del);ul.append(li);
   });
 }
 function compartir(it){
@@ -222,12 +231,79 @@ $("arundo").onclick=quitarUltimo;
 $("reset").onclick=()=>{limpiar();render()};
 $("precio").value=load("mt_precio","")||"";
 $("precio").oninput=()=>{store("mt_precio",$("precio").value);render()};
+let clientes=Object.assign(Object.create(null),load("mt_clientes",{}));
+function aviso(t,mal){$("msg").textContent=t;$("msg").className="note"+(mal?" warn":"")}
+function listaClientes(){
+  const dl=$("clientes");dl.textContent="";
+  Object.keys(clientes).forEach(c=>{const o=document.createElement("option");o.value=c;dl.append(o)});
+}
+function recordarCliente(c){
+  if(!c)return;
+  clientes[c]=precio();
+  const k=Object.keys(clientes);if(k.length>100)delete clientes[k[0]];
+  store("mt_clientes",clientes);listaClientes();
+}
+$("cliente").oninput=()=>{
+  const v=$("cliente").value.trim();
+  if(v in clientes){$("precio").value=clientes[v];store("mt_precio",$("precio").value);render()}
+};
+$("empresa").value=load("mt_empresa","")||"";
+$("empresa").oninput=()=>store("mt_empresa",$("empresa").value);
+listaClientes();
+
+function itemActual(r){
+  const nombre=($("nombre").value.trim()||("Terreno "+(saved.length+1))).slice(0,60);
+  return {id:Date.now(),nombre:nombre,cliente:$("cliente").value.trim().slice(0,60),area:r.a,per:r.p,
+    precio:precio(),total:precio()>0?r.a*precio():0,fecha:new Date().toLocaleDateString("es-AR"),
+    pts:mode==="manual"?null:pts.map(p=>[+p[0].toFixed(2),+p[1].toFixed(2)])};
+}
 $("guardar").onclick=()=>{
   const r=resultado();if(!r)return;
-  const nombre=($("nombre").value.trim()||("Terreno "+(saved.length+1))).slice(0,60);
-  saved.unshift({id:Date.now(),nombre:nombre,area:r.a,per:r.p,total:precio()>0?r.a*precio():0,fecha:new Date().toLocaleDateString("es-AR")});
-  saved=saved.slice(0,200);store("mt_items",saved);$("nombre").value="";lista();
+  const it=itemActual(r);
+  saved.unshift(it);saved=saved.slice(0,200);store("mt_items",saved);
+  recordarCliente(it.cliente);$("nombre").value="";lista();aviso("Medición guardada.");
 };
+$("pdfbtn").onclick=()=>{const r=resultado();if(!r)return;const it=itemActual(r);recordarCliente(it.cliente);pdf(it)};
+
+async function pdf(it){
+  if(!window.jspdf){aviso("No se pudo cargar el generador de PDF. Revisá la conexión y recargá la página.",true);return}
+  try{
+    const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"}),emp=($("empresa").value||"").trim().slice(0,60);
+    let y=24;
+    doc.setFont("helvetica","bold");doc.setFontSize(20);doc.text("Presupuesto de corte de césped",20,y);y+=8;
+    doc.setFont("helvetica","normal");doc.setFontSize(11);doc.setTextColor(90);
+    if(emp){doc.text(emp,20,y);y+=6}
+    doc.text("Fecha: "+it.fecha,20,y);y+=12;doc.setTextColor(0);
+    const fila=(a,b)=>{doc.setFont("helvetica","bold");doc.text(a,20,y);doc.setFont("helvetica","normal");doc.text(String(b),70,y);y+=8};
+    if(it.cliente)fila("Cliente",it.cliente);
+    fila("Terreno",it.nombre);
+    fila("Superficie",fmt(it.area)+" m2");
+    if(it.per>0)fila("Perímetro",fmt(it.per)+" m");
+    if(it.precio>0)fila("Precio por m2","$ "+fmt(it.precio,2));
+    y+=4;
+    if(it.total>0){doc.setFont("helvetica","bold");doc.setFontSize(16);doc.text("Total: $ "+fmt(it.total,0),20,y);y+=12;doc.setFontSize(11)}
+    if(it.pts&&it.pts.length>=3){
+      const xs=it.pts.map(p=>p[0]),zs=it.pts.map(p=>p[1]);
+      const mx=Math.min(...xs),Mx=Math.max(...xs),mz=Math.min(...zs),Mz=Math.max(...zs);
+      const k=80/Math.max(Mx-mx,Mz-mz,0.1),ox=25,oy=y+4,P=p=>[ox+(p[0]-mx)*k,oy+(p[1]-mz)*k];
+      doc.setDrawColor(31,107,42);doc.setLineWidth(0.6);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(90);
+      it.pts.forEach((p,i)=>{
+        const q=it.pts[(i+1)%it.pts.length],a=P(p),b=P(q);
+        doc.line(a[0],a[1],b[0],b[1]);
+        doc.text(fmt(Math.hypot(q[0]-p[0],q[1]-p[1]))+" m",(a[0]+b[0])/2+1,(a[1]+b[1])/2-1);
+      });
+      y=oy+(Mz-mz)*k+10;
+    }
+    doc.setFontSize(9);doc.setTextColor(120);doc.text("Superficie medida de forma aproximada.",20,Math.min(y+6,285));
+    const nom="presupuesto-"+((it.cliente||it.nombre).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"terreno")+".pdf";
+    const file=new File([doc.output("blob")],nom,{type:"application/pdf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:"Presupuesto"});aviso("Presupuesto listo.");return}
+      catch(e){if(e&&e.name==="AbortError")return}
+    }
+    doc.save(nom);aviso("PDF descargado: "+nom);
+  }catch(e){aviso("No se pudo crear el PDF ("+(e&&e.message?e.message:"error")+").",true)}
+}
 
 /* ---------- Manual ---------- */
 function manual(){
